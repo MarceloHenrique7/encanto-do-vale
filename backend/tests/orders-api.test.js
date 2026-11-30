@@ -75,6 +75,90 @@ async function authenticatedCustomer(app, suffix = '01') {
   return agent
 }
 
+test('integra checkout de visitante com Pix, webhook e cartão online', async (t) => {
+  const previousToken = process.env.MERCADO_PAGO_ACCESS_TOKEN
+  process.env.MERCADO_PAGO_ACCESS_TOKEN = 'TEST-checkout-integration'
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.MERCADO_PAGO_ACCESS_TOKEN
+    else process.env.MERCADO_PAGO_ACCESS_TOKEN = previousToken
+  })
+
+  const requests = []
+  let pixOrderId
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.match(url, /^https:\/\/api\.mercadopago\.com\/v1\/payments(?:\/123)?$/)
+    if (init.method === 'GET') {
+      return Response.json({ id: 123, status: 'approved', external_reference: pixOrderId })
+    }
+    const body = JSON.parse(init.body)
+    requests.push({ body, headers: new Headers(init.headers) })
+    if (body.payment_method_id === 'pix') {
+      return Response.json({
+        id: 123,
+        status: 'pending',
+        point_of_interaction: { transaction_data: { qr_code: 'pix-ficticio' } },
+      })
+    }
+    if (body.token === 'token-cartao-recusado') {
+      return Response.json({ id: 124, status: 'rejected' })
+    }
+    return Response.json({ id: 125, status: 'approved' })
+  })
+
+  const app = createApp()
+  const customer = request.agent(app)
+  const payer = { email: 'cliente@example.test' }
+  const orderPayload = {
+    payment_method: 'online',
+    customer: {
+      ...payer,
+      name: 'Cliente de teste',
+      phone: '(75) 99999-9950',
+      address: 'Rua de Teste',
+      number: '10',
+      neighborhood: 'Centro',
+    },
+    items: [{
+      id: 'bolo-de-pote-kitkat-supreme',
+      productId: 'bolo-de-pote-kitkat-supreme',
+      quantity: 2,
+    }],
+  }
+
+  const pixOrder = await customer.post('/api/orders').send(orderPayload).expect(201)
+  pixOrderId = pixOrder.body.order_id
+  const pix = await customer.post('/api/process-payment').send({
+    order_id: pixOrderId,
+    formData: { payer, payment_method_id: 'pix' },
+  }).expect(200)
+  assert.equal(pix.body.point_of_interaction.transaction_data.qr_code, 'pix-ficticio')
+  assert.equal(requests[0].body.transaction_amount, pixOrder.body.total)
+  assert.equal(requests[0].body.external_reference, pixOrderId)
+  assert.equal(requests[0].headers.get('X-Idempotency-Key'), `${pixOrderId}-1`)
+  const pending = await customer.get(`/api/orders/${pixOrderId}`).expect(200)
+  assert.equal(pending.body.status, 'waiting_payment')
+  await request(app).post('/api/webhooks/mercadopago').send({ data: { id: '123' } }).expect(200)
+  const paid = await customer.get(`/api/orders/${pixOrderId}`).expect(200)
+  assert.equal(paid.body.status, 'paid')
+  assert.equal(paid.body.restaurant_status, 'new')
+
+  for (const [token, providerStatus, orderStatus] of [
+    ['token-cartao-recusado', 'rejected', 'failed'],
+    ['token-cartao-aprovado', 'approved', 'paid'],
+  ]) {
+    const cardOrder = await customer.post('/api/orders').send(orderPayload).expect(201)
+    const payment = await customer.post('/api/process-payment').send({
+      order_id: cardOrder.body.order_id,
+      formData: { payer, payment_method_id: 'visa', token },
+    }).expect(200)
+    assert.equal(payment.body.status, providerStatus)
+    assert.equal(requests.at(-1).body.transaction_amount, cardOrder.body.total)
+    assert.equal(requests.at(-1).body.token, token)
+    const lookup = await customer.get(`/api/orders/${cardOrder.body.order_id}`).expect(200)
+    assert.equal(lookup.body.status, orderStatus)
+  }
+})
+
 test('cria e consulta pedido recalculando os valores no servidor', async () => {
   const app = createApp()
   const customer = await authenticatedCustomer(app, '01')

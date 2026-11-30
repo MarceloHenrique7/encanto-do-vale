@@ -47,7 +47,7 @@ export default function Header({
           </span>
         </a>
 
-        <div className="store-status">
+        <div className={`store-status${hoursStatus.isOpen ? '' : ' is-closed'}`}>
           <span aria-hidden="true" />
           {hoursStatus.label}
         </div>
@@ -80,7 +80,7 @@ export default function Header({
           </button>
         </div>
       </nav>
-      <div className="mobile-store-status">
+      <div className={`mobile-store-status${hoursStatus.isOpen ? '' : ' is-closed'}`}>
         <span aria-hidden="true" /> {hoursStatus.label} - Delivery
       </div>
     </header>

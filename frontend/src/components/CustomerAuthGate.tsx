@@ -15,7 +15,6 @@ type CustomerAuthGateProps = {
   ) => ReactNode
 }
 
-const guestPromptKey = 'encanto_guest_prompt_seen'
 const guestDraftKey = 'encanto_guest_customer'
 
 export function formatPhone(value: string) {
@@ -38,19 +37,20 @@ export function loadGuestCustomer() {
 }
 
 export function saveGuestCustomer(customer: { name: string; phone: string }) {
-  localStorage.setItem(
-    guestDraftKey,
-    JSON.stringify({ name: customer.name, phone: customer.phone }),
-  )
+  try {
+    localStorage.setItem(
+      guestDraftKey,
+      JSON.stringify({ name: customer.name, phone: customer.phone }),
+    )
+  } catch {
+    // The order can complete even when the browser blocks local storage.
+  }
 }
 
 export default function CustomerAuthGate({ children }: CustomerAuthGateProps) {
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<CustomerUser | null>(null)
-  const [promptOpen, setPromptOpen] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
   const [loginPhone, setLoginPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -60,24 +60,10 @@ export default function CustomerAuthGate({ children }: CustomerAuthGateProps) {
       .then((response) => response.json())
       .then((data) => {
         setUser(data.authenticated ? data.user : null)
-        if (!data.authenticated && !localStorage.getItem(guestPromptKey)) {
-          const draft = loadGuestCustomer()
-          setName(draft.name)
-          setPhone(draft.phone)
-          setPromptOpen(true)
-        }
       })
-      .catch(() => {
-        if (!localStorage.getItem(guestPromptKey)) setPromptOpen(true)
-      })
+      .catch(() => setUser(null))
       .finally(() => setLoading(false))
   }, [])
-
-  function closePrompt() {
-    localStorage.setItem(guestPromptKey, 'true')
-    setPromptOpen(false)
-    setError('')
-  }
 
   function openLogin() {
     const draft = loadGuestCustomer()
@@ -93,43 +79,8 @@ export default function CustomerAuthGate({ children }: CustomerAuthGateProps) {
 
   function completeLogin(data: { user: CustomerUser }) {
     saveGuestCustomer({ name: data.user.name, phone: loginPhone })
-    localStorage.setItem(guestPromptKey, 'true')
     setUser(data.user)
     closeLogin()
-  }
-
-  async function saveGuest(event: FormEvent) {
-    event.preventDefault()
-    setSubmitting(true)
-    setError('')
-    try {
-      const response = await fetch('/api/auth/guest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        if (response.status === 409) {
-          setLoginPhone(phone)
-          setPromptOpen(false)
-          setLoginOpen(true)
-        }
-        throw new Error(data.error ?? 'Não foi possível cadastrar agora.')
-      }
-      saveGuestCustomer({ name, phone })
-      localStorage.setItem(guestPromptKey, 'true')
-      setUser(data.user)
-      setPromptOpen(false)
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Não foi possível cadastrar agora.',
-      )
-    } finally {
-      setSubmitting(false)
-    }
   }
 
   async function loginWithPhone(event: FormEvent) {
@@ -161,63 +112,6 @@ export default function CustomerAuthGate({ children }: CustomerAuthGateProps) {
   return (
     <>
       {children(user, setUser, openLogin)}
-
-      {!loading && !user && promptOpen ? (
-        <div className="customer-guestOverlay">
-          <button
-            type="button"
-            className="customer-guestBackdrop"
-            aria-label="Ver cardápio"
-            onClick={closePrompt}
-          />
-          <section
-            className="customer-guestModal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="guest-title"
-          >
-            <span className="customer-authEyebrow">Bem-vindo</span>
-            <h2 id="guest-title">Antes de começar</h2>
-            <p>
-              Informe nome e WhatsApp agora, ou veja o cardápio e preencha ao
-              finalizar.
-            </p>
-            <form onSubmit={saveGuest}>
-              <label>
-                Nome
-                <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  autoComplete="name"
-                  placeholder="Seu nome"
-                  autoFocus
-                />
-              </label>
-              <label>
-                WhatsApp
-                <input
-                  value={phone}
-                  onChange={(event) => setPhone(formatPhone(event.target.value))}
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="(75) 99999-9999"
-                />
-              </label>
-              <button type="submit" disabled={submitting}>
-                {submitting ? 'Entrando...' : 'Continuar'}
-              </button>
-            </form>
-            {error ? <p className="customer-authError">{error}</p> : null}
-            <button
-              type="button"
-              className="customer-authTextButton"
-              onClick={closePrompt}
-            >
-              Ver cardápio
-            </button>
-          </section>
-        </div>
-      ) : null}
 
       {!loading && !user && loginOpen ? (
         <div className="customer-guestOverlay">

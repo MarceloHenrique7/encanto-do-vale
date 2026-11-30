@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import {
   addCartItem,
@@ -11,6 +11,8 @@ import type { CartItem, Product } from '@/domain/catalog'
 export function useCart(products: Product[]) {
   const [items, setItems] = useState<CartItem[]>([])
   const [isOpen, setIsOpen] = useState(false)
+  const open = useCallback(() => setIsOpen(true), [])
+  const close = useCallback(() => setIsOpen(false), [])
   const resolvedItems = useMemo(
     () => resolveCartItems(items, products),
     [items, products],
@@ -52,7 +54,6 @@ export function useCart(products: Product[]) {
         normalizedExtras,
       ),
     )
-    setIsOpen(true)
     return true
   }
 
@@ -75,7 +76,7 @@ export function useCart(products: Product[]) {
     subtotal: summary.subtotal,
     add,
     updateQuantity,
-    open: () => setIsOpen(true),
-    close: () => setIsOpen(false),
+    open,
+    close,
   }
 }

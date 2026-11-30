@@ -7,7 +7,7 @@ import {
 import { formatCurrency, truncateText } from '@/lib/formatters'
 import { trackMetaEvent } from '@/lib/metaPixel'
 import type { Product } from '@/domain/catalog'
-import { FiArrowRight, FiPlus, FiTag } from 'react-icons/fi'
+import { FiArrowRight, FiCheck, FiImage, FiPlus, FiSearch, FiTag, FiX } from 'react-icons/fi'
 
 type CardapioProps = {
   products: Product[]
@@ -32,6 +32,10 @@ type CampaignHighlight = {
   endAt?: string
 }
 
+function normalizeSearch(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+}
+
 export default function Cardapio({ products, onAddToCart }: CardapioProps) {
   const categories = useCatalogCategories()
   const promotions = useCatalogPromotions()
@@ -41,7 +45,35 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
   const [confirmingProductId, setConfirmingProductId] = useState<string | null>(null)
   const [selectedExtras, setSelectedExtras] = useState<Record<string, string[]>>({})
   const [cartError, setCartError] = useState('')
+  const [search, setSearch] = useState('')
+  const [addedProduct, setAddedProduct] = useState<{ name: string } | null>(null)
   const [campaignHighlights, setCampaignHighlights] = useState<CampaignHighlight[]>([])
+
+  useEffect(() => {
+    if (!addedProduct) return
+    const timer = window.setTimeout(() => setAddedProduct(null), 2800)
+    return () => window.clearTimeout(timer)
+  }, [addedProduct])
+
+  useEffect(() => {
+    if (!confirmingProductId) return
+    const activeElement = document.activeElement
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.querySelector<HTMLButtonElement>('.product-confirmation-close')?.focus()
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setConfirmingProductId(null)
+        setCartError('')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+      if (activeElement instanceof HTMLElement) activeElement.focus()
+    }
+  }, [confirmingProductId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -177,6 +209,7 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
 
   function resetFilters() {
     setSelectedCategoryId('todos')
+    setSearch('')
   }
 
   const categoryCounts = useMemo(() => {
@@ -207,17 +240,23 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
     }
   }, [selectedCategoryId, visibleCategories])
 
-  const visibleProducts = useMemo(() => {
-    if (selectedCategoryId === 'todos') return products
-    if (selectedCategoryId === 'destaques') {
-      return products.filter((product) => product.isFeatured)
-    }
-    return products.filter((product) =>
-      product.categoryIds.includes(selectedCategoryId),
-    )
-  }, [products, selectedCategoryId])
+  const query = normalizeSearch(search)
+  const visibleProducts = useMemo(() => products.filter((product) => {
+    const matchesCategory = selectedCategoryId === 'todos' ||
+      (selectedCategoryId === 'destaques'
+        ? product.isFeatured
+        : product.categoryIds.includes(selectedCategoryId))
+    return matchesCategory &&
+      (!query || normalizeSearch(`${product.name} ${product.description} ${product.primaryCategoryLabel}`).includes(query))
+  }), [products, query, selectedCategoryId])
 
   const productSections = useMemo(() => {
+    if (query) return [{
+      id: 'busca',
+      name: 'Resultados da busca',
+      description: '',
+      products: visibleProducts,
+    }]
     if (selectedCategoryId !== 'todos') {
       const selectedCategory = categories.find(
         (category) => category.id === selectedCategoryId,
@@ -262,7 +301,9 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
       })
     }
     return sections
-  }, [categories, products, selectedCategoryId, visibleProducts])
+  }, [categories, products, query, selectedCategoryId, visibleProducts])
+  const featuredProduct = products.find((product) => product.isFeatured && product.imageSrc)
+    ?? products.find((product) => product.imageSrc)
   const confirmingProduct =
     products.find((product) => product.id === confirmingProductId) ?? null
   const confirmingExtraGroups = useMemo(
@@ -281,6 +322,20 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
 
   return (
     <main id="cardapio" className="menu-app">
+      <section className="premium-hero" aria-labelledby="premium-menu-title">
+        <div className="premium-hero-copy">
+          <span>Confeitaria artesanal · Petrolina</span>
+          <h1 id="premium-menu-title">Um doce momento.</h1>
+          <p>Bolos, sobremesas e presentes feitos para celebrar.</p>
+          <a href="#encomende">Explorar cardápio</a>
+        </div>
+        {featuredProduct ? (
+          <button type="button" className="premium-hero-product" onClick={() => openConfirmation(featuredProduct)}>
+            <img src={featuredProduct.imageSrc} alt="" fetchPriority="high" />
+            <span><strong>{featuredProduct.name}</strong><FiPlus aria-hidden="true" /></span>
+          </button>
+        ) : null}
+      </section>
       {campaignHighlights.length ? (
         <section
           className={`campaign-heroHighlights is-${campaignHighlights.length}`}
@@ -318,8 +373,11 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
       ) : null}
       <section className="menu-workspace" id="encomende">
         <div className="catalog-heading">
-          <div><span>Nosso cardápio</span><h1>O que você deseja pedir?</h1></div>
-          <p>{products.length} opções entre doces, bolos, sobremesas e presentes.</p>
+          <h2>Cardápio</h2>
+          <div className="premium-search">
+            <FiSearch aria-hidden="true" />
+            <input type="search" aria-label="Buscar no cardápio" placeholder="Buscar no cardápio" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </div>
         </div>
         <div className="menu-categoryRail" aria-label="Categorias do cardápio">
           <button
@@ -346,7 +404,7 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
           ))}
         </div>
 
-        {visiblePromotions.length ? (
+        {visiblePromotions.length && !query && selectedCategoryId === 'todos' ? (
           <section className="menu-promotions" aria-label="Ofertas em destaque">
             <div className="menu-promotionsHeading">
               <div><span>Escolhas especiais</span><h2>Ofertas para pedir agora</h2></div>
@@ -387,7 +445,6 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
               >
                 <header className="menu-categorySectionHeader">
                   <div>
-                    <span>Categoria</span>
                     <h3>{section.name}</h3>
                     {section.description ? <p>{section.description}</p> : null}
                   </div>
@@ -411,13 +468,13 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
                     {product.imageSrc ? (
                       <img
                         src={product.imageSrc}
-                        alt={product.name}
+                        alt=""
                         className="menu-card-image"
                         loading="lazy"
                         decoding="async"
                       />
                     ) : (
-                      <span className="menu-card-placeholder">sem foto</span>
+                      <span className="menu-card-placeholder"><FiImage aria-hidden="true" /></span>
                     )}
 
                     {product.isPromo ? (
@@ -479,16 +536,16 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
           </div>
         ) : (
           <div className="menu-emptyState">
-            <strong>Nenhum produto encontrado.</strong>
-            <p>
-              Escolha outra categoria para ver mais opcoes do cardapio.
-            </p>
+            <strong>{query ? 'Nenhum produto para essa busca.' : 'Nenhum produto disponível nesta categoria.'}</strong>
             <button type="button" onClick={resetFilters}>
-              Ver todas as categorias
+              Ver cardápio completo
             </button>
           </div>
         )}
       </section>
+      <div className="premium-cart-announcement" role="status">
+        {addedProduct ? <span><FiCheck aria-hidden="true" /> {addedProduct.name} na sacola</span> : null}
+      </div>
 
       {confirmingProduct ? (
         <div className="product-confirmation-overlay">
@@ -531,7 +588,7 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
                   onClick={closeConfirmation}
                   aria-label="Fechar detalhes"
                 >
-                  ×
+                  <FiX aria-hidden="true" />
                 </button>
               </div>
 
@@ -745,12 +802,17 @@ export default function Cardapio({ products, onAddToCart }: CardapioProps) {
                         ...current,
                         [confirmingProduct.id]: [],
                       }))
+                      setSelectedQuantities((current) => ({
+                        ...current,
+                        [confirmingProduct.id]: 1,
+                      }))
+                      setAddedProduct({ name: confirmingProduct.name })
                       closeConfirmation()
                     }}
                     disabled={!confirmingProduct.isAvailable}
                   >
                     {confirmingProduct.isAvailable
-                      ? 'Adicionar ao carrinho'
+                      ? 'Adicionar à sacola'
                       : 'Item indisponivel'}
                   </button>
                 </div>

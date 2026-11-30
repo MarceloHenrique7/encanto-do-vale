@@ -4,6 +4,7 @@ import App from './App'
 import { initializeMetaPixel } from './lib/metaPixel'
 import './styles/components.css'
 import './styles/delivery.css'
+import './styles/premium.css'
 
 const rootElement = document.getElementById('root')
 

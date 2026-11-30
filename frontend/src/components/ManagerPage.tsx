@@ -9,6 +9,7 @@ import {
 } from 'react'
 
 import { formatCurrency, formatPhone } from '@/lib/formatters'
+import { storeConfig } from '@/config/store'
 import {
   calculateDeliveryEstimateMinutes,
   formatDeliveryEstimate,
@@ -25,10 +26,14 @@ import {
   FiGrid,
   FiLogOut,
   FiRefreshCw,
+  FiSearch,
   FiSettings,
   FiShoppingBag,
   FiTag,
   FiUsers,
+  FiClock,
+  FiTruck,
+  FiCheckCircle,
 } from 'react-icons/fi'
 
 const CampaignManager = lazy(() => import('@/components/CampaignManager'))
@@ -82,13 +87,28 @@ type ManagerOrder = {
   updated_at?: string
 }
 
+const managerSections = [
+  { id: 'orders', label: 'Pedidos', icon: FiShoppingBag },
+  { id: 'catalog', label: 'Cardápio', icon: FiGrid },
+  { id: 'customers', label: 'Clientes', icon: FiUsers },
+  { id: 'campaigns', label: 'Campanhas', icon: FiTag },
+  { id: 'loyalty', label: 'Fidelidade', icon: FiAward },
+  { id: 'settings', label: 'Configurações', icon: FiSettings },
+] as const
+
+function getRestaurantStatus(order: ManagerOrder): RestaurantStatus {
+  return order.restaurant_status ??
+    (order.status === 'paid' || order.payment_method === 'card-delivery' ||
+      order.payment_method === 'cash-delivery' ? 'new' : 'awaiting_payment')
+}
+
 const statusLabels: Record<RestaurantStatus, string> = {
   awaiting_payment: 'Aguardando pagamento',
-  new: 'Pagamento aprovado',
-  accepted: 'Pedido esta sendo preparado',
-  preparing: 'Pedido esta sendo preparado',
-  ready: 'Pedido saiu para entrega',
-  completed: 'Pedido finalizado',
+  new: 'Novo pedido',
+  accepted: 'Em preparo',
+  preparing: 'Em preparo',
+  ready: 'Em entrega',
+  completed: 'Finalizado',
   cancelled: 'Cancelado',
 }
 
@@ -248,6 +268,7 @@ export default function ManagerPage() {
   const [loginError, setLoginError] = useState('')
   const [orders, setOrders] = useState<ManagerOrder[]>([])
   const [filter, setFilter] = useState<'active' | RestaurantStatus>('active')
+  const [orderSearch, setOrderSearch] = useState('')
   const [loadingOrders, setLoadingOrders] = useState(false)
   const [actionError, setActionError] = useState('')
   const [activeSection, setActiveSection] = useState<'orders' | 'catalog' | 'customers' | 'campaigns' | 'loyalty' | 'settings'>(
@@ -443,22 +464,27 @@ export default function ManagerPage() {
     'ready',
   ]
   const filteredOrders = orders.filter((order) => {
-    const status =
-      order.restaurant_status ??
-      (order.status === 'paid' ? 'new' : 'awaiting_payment')
-    return filter === 'active'
+    const status = getRestaurantStatus(order)
+    const matchesFilter = filter === 'active'
       ? activeStatuses.includes(status)
-      : status === filter
+      : status === filter || (filter === 'preparing' && status === 'accepted')
+    const query = orderSearch.trim().toLowerCase().replace(/^#/, '')
+    return matchesFilter && (!query ||
+      order.customer.name.toLowerCase().includes(query) || order.id.toLowerCase().startsWith(query))
   })
-  const newCount = orders.filter((order) => {
-    const isDeliveryPaymentOrder =
-      order.payment_method === 'cash-delivery' ||
-      order.payment_method === 'card-delivery'
-    const restaurantStatus =
-      order.restaurant_status ??
-      (order.status === 'paid' || isDeliveryPaymentOrder ? 'new' : 'awaiting_payment')
-    return restaurantStatus === 'new'
-  }).length
+  const counts = orders.reduce<Partial<Record<RestaurantStatus, number>>>((result, order) => {
+    const status = getRestaurantStatus(order)
+    const stage = status === 'accepted' ? 'preparing' : status
+    result[stage] = (result[stage] ?? 0) + 1
+    return result
+  }, {})
+  const newCount = counts.new ?? 0
+  const orderMetrics = [
+    { filter: 'new', label: 'Novos pedidos', icon: FiShoppingBag },
+    { filter: 'preparing', label: 'Em preparo', icon: FiClock },
+    { filter: 'ready', label: 'Em entrega', icon: FiTruck },
+    { filter: 'completed', label: 'Finalizados', icon: FiCheckCircle },
+  ] as const
 
   useEffect(() => {
     if (
@@ -502,7 +528,7 @@ export default function ManagerPage() {
     return (
       <main className="manager-loginPage">
         <section className="manager-loginCard">
-          <div className="manager-brandMark">E</div>
+          <div className="manager-brandMark"><img src={storeConfig.logoUrl} alt="" /></div>
           <span>Encanto do Vale</span>
           <h1>Gestor de pedidos</h1>
           <p>Entre para acompanhar a cozinha e as entregas em tempo real.</p>
@@ -535,10 +561,10 @@ export default function ManagerPage() {
   }
 
   return (
-    <div className="manager-shell">
+    <div className="manager-shell premium-manager">
       <header className="manager-header">
         <div className="manager-logo">
-          <div className="manager-brandMark">E</div>
+          <div className="manager-brandMark"><img src={storeConfig.logoUrl} alt="" /></div>
           <div>
             <strong>Encanto do Vale</strong>
             <span>Gestor da loja</span>
@@ -553,10 +579,10 @@ export default function ManagerPage() {
             <FiBell />
             {soundEnabled && audioReady ? 'Alertas ativos' : 'Ativar alertas'}
           </button>
-          <button type="button" onClick={() => loadOrders()}>
+          {activeSection === 'orders' ? <button type="button" disabled={loadingOrders} onClick={() => loadOrders()}>
             <FiRefreshCw />
             {loadingOrders ? 'Atualizando…' : 'Atualizar'}
-          </button>
+          </button> : null}
           <button type="button" onClick={logout}><FiLogOut /> Sair</button>
         </div>
       </header>
@@ -564,79 +590,18 @@ export default function ManagerPage() {
       <main className="manager-main">
         <nav className="manager-sectionNav" aria-label="Áreas do gestor">
           <span className="manager-navLabel">Gestão da loja</span>
-          <button
-            type="button"
-            className={activeSection === 'orders' ? 'is-active' : ''}
-            onClick={() => setActiveSection('orders')}
-          >
-            <FiShoppingBag />
-            <span>
-              <strong>Pedidos</strong>
-              <small>Acompanhe a operação</small>
-            </span>
-            {newCount ? <b>{newCount}</b> : null}
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'catalog' ? 'is-active' : ''}
-            onClick={() => setActiveSection('catalog')}
-          >
-            <FiGrid />
-            <span>
-              <strong>Cardápio</strong>
-              <small>Produtos, categorias e adicionais</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'customers' ? 'is-active' : ''}
-            onClick={() => setActiveSection('customers')}
-          >
-            <FiUsers />
-            <span>
-              <strong>Clientes</strong>
-              <small>Cadastros e histórico de pedidos</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'campaigns' ? 'is-active' : ''}
-            onClick={() => setActiveSection('campaigns')}
-          >
-            <FiTag />
-            <span>
-              <strong>Campanhas</strong>
-              <small>Vouchers, cupons e ações</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'loyalty' ? 'is-active' : ''}
-            onClick={() => setActiveSection('loyalty')}
-          >
-            <FiAward />
-            <span>
-              <strong>Fidelidade e pontos</strong>
-              <small>Saldo dos clientes e recompensas</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={activeSection === 'settings' ? 'is-active' : ''}
-            onClick={() => setActiveSection('settings')}
-          >
-            <FiSettings />
-            <span>
-              <strong>Configurações</strong>
-              <small>Horários, taxas e pedido mínimo</small>
-            </span>
-          </button>
+          {managerSections.map(({ id, label, icon: Icon }) => (
+            <button type="button" key={id} className={activeSection === id ? 'is-active' : ''} aria-pressed={activeSection === id} onClick={() => setActiveSection(id)}>
+              <Icon aria-hidden="true" />
+              <span><strong>{label}</strong></span>
+              {id === 'orders' && newCount > 0 ? <b>{newCount}</b> : null}
+            </button>
+          ))}
           <div className="manager-navDivider" />
           <a href="/" target="_blank" rel="noreferrer">
             <FiExternalLink />
             <span>
               <strong>Ver loja</strong>
-              <small>Abrir cardápio publicado</small>
             </span>
           </a>
         </nav>
@@ -650,15 +615,19 @@ export default function ManagerPage() {
           <>
         <section className="manager-welcome">
           <div>
-            <span>Operação agora</span>
             <h1>Pedidos da loja</h1>
-            <p>Pedidos recebidos em tempo real, mesmo com a aba em segundo plano.</p>
-          </div>
-          <div className="manager-newMetric">
-            <strong>{newCount}</strong>
-            <span>{newCount === 1 ? 'novo pedido' : 'novos pedidos'}</span>
+            <p>Acompanhe da confirmação à entrega.</p>
           </div>
         </section>
+        <div className="premium-manager-metrics" aria-label="Resumo dos pedidos">
+          {orderMetrics.map(({ filter: stage, label, icon: Icon }) => (
+            <button key={stage} type="button" data-stage={stage} aria-pressed={filter === stage} onClick={() => setFilter(filter === stage ? 'active' : stage)}>
+              <Icon aria-hidden="true" />
+              <strong>{counts[stage] ?? 0}</strong>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
 
         <section
           className={`manager-soundPanel${
@@ -672,8 +641,7 @@ export default function ManagerPage() {
                 : 'Alerta contínuo de novos pedidos'}
             </strong>
             <span>
-              Toca em volume alto até todos os pedidos novos serem aceitos.
-              Mantenha o gestor aberto no navegador e ative uma vez para tocar em segundo plano.
+              Mantenha o gestor aberto para receber avisos sonoros.
             </span>
           </div>
           <input
@@ -698,12 +666,14 @@ export default function ManagerPage() {
           </button>
         </section>
 
+        <div className="premium-order-toolbar">
         <nav className="manager-filters" aria-label="Filtrar pedidos">
           {[
             ['active', 'Em andamento'],
-            ['new', 'Pagamento aprovado'],
+            ['new', 'Novos'],
             ['preparing', 'Em preparo'],
-            ['ready', 'Saiu para entrega'],
+            ['ready', 'Em entrega'],
+            ['awaiting_payment', 'Aguardando pagamento'],
             ['completed', 'Finalizados'],
             ['cancelled', 'Cancelados'],
           ].map(([value, label]) => (
@@ -711,21 +681,25 @@ export default function ManagerPage() {
               type="button"
               key={value}
               className={filter === value ? 'is-active' : ''}
+              aria-pressed={filter === value}
               onClick={() => setFilter(value as typeof filter)}
             >
               {label}
             </button>
           ))}
         </nav>
+        <div className="premium-search">
+          <FiSearch aria-hidden="true" />
+          <input type="search" aria-label="Buscar pedido por cliente ou código" placeholder="Cliente ou código" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} />
+        </div>
+        </div>
 
         {actionError ? <p className="manager-error">{actionError}</p> : null}
 
         <section className="manager-orderGrid">
           {filteredOrders.length ? (
             filteredOrders.map((order) => {
-              const restaurantStatus =
-                order.restaurant_status ??
-                (order.status === 'paid' ? 'new' : 'awaiting_payment')
+              const restaurantStatus = getRestaurantStatus(order)
               const action = nextActions[restaurantStatus]
               const estimateMinutes =
                 order.estimated_delivery_minutes ??
@@ -882,8 +856,8 @@ export default function ManagerPage() {
           ) : (
             <div className="manager-empty">
               <span>✓</span>
-              <strong>Nenhum pedido nesta etapa</strong>
-              <p>A fila está em dia. Novos pedidos aparecerão automaticamente.</p>
+              <strong>{loadingOrders ? 'Carregando pedidos…' : orderSearch.trim() ? 'Nenhum pedido encontrado' : 'Nenhum pedido nesta etapa'}</strong>
+              {orderSearch.trim() ? <button type="button" onClick={() => setOrderSearch('')}>Limpar busca</button> : null}
             </div>
           )}
         </section>

@@ -9,11 +9,15 @@ import {
 } from 'react'
 import {
   FiArrowRight,
+  FiArrowLeft,
   FiCheck,
+  FiCreditCard,
+  FiLock,
   FiMapPin,
   FiPlus,
   FiShoppingBag,
   FiTag,
+  FiX,
 } from 'react-icons/fi'
 
 import {
@@ -136,6 +140,9 @@ export default function FloatingCart({
   showTrigger = true,
 }: FloatingCartProps) {
   const guestCustomer = loadGuestCustomer()
+  const [step, setStep] = useState<'bag' | 'checkout'>('bag')
+  const scrollAreaRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [deliveryMethod] = useState<'delivery'>('delivery')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('online')
   const [customer, setCustomer] = useState({
@@ -177,6 +184,10 @@ export default function FloatingCart({
   >('idle')
   const appliedSavedAddressFor = useRef('')
   const checkoutSubmissionInFlight = useRef(false)
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false)
+  const drawerBusy = checkoutState === 'creating' || paymentSubmitting
+  const drawerBusyRef = useRef(false)
+  drawerBusyRef.current = drawerBusy
   const settings = useStoreSettings()
   const storeHours = getStoreHoursStatus(new Date(), settings.weeklyHours)
   const availablePaymentMethods = useMemo(
@@ -189,13 +200,13 @@ export default function FloatingCart({
   )
 
   useEffect(() => {
-    if (
+    if (!session &&
       availablePaymentMethods.length &&
       !availablePaymentMethods.includes(paymentMethod)
     ) {
       setPaymentMethod(availablePaymentMethods[0])
     }
-  }, [availablePaymentMethods, paymentMethod])
+  }, [availablePaymentMethods, paymentMethod, session])
 
   useEffect(() => {
     if (!isOpen) return
@@ -203,13 +214,15 @@ export default function FloatingCart({
     const bodyOverflow = document.body.style.overflow
     const documentOverflow = document.documentElement.style.overflow
     const documentOverscroll = document.documentElement.style.overscrollBehavior
+    const previousFocus = document.activeElement
 
     document.body.style.overflow = 'hidden'
     document.documentElement.style.overflow = 'hidden'
     document.documentElement.style.overscrollBehavior = 'none'
+    closeButtonRef.current?.focus()
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape' && !drawerBusyRef.current) onClose()
     }
     window.addEventListener('keydown', closeOnEscape)
 
@@ -218,6 +231,8 @@ export default function FloatingCart({
       document.documentElement.style.overflow = documentOverflow
       document.documentElement.style.overscrollBehavior = documentOverscroll
       window.removeEventListener('keydown', closeOnEscape)
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
+      else window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.cart-bottomBar')?.focus())
     }
   }, [isOpen, onClose])
 
@@ -423,6 +438,21 @@ export default function FloatingCart({
   const fingerprint = JSON.stringify(orderPayload)
   const activeSession =
     session?.fingerprint === fingerprint ? session : null
+
+  useEffect(() => {
+    if (!session || activeSession || paymentSubmitting) return
+    setSession(null)
+    setPaymentResult(null)
+    setCheckoutState('idle')
+    setMessage('')
+    setStep('bag')
+  }, [activeSession, paymentSubmitting, session])
+
+  const isCheckout = step === 'checkout' && count > 0
+  const isSubmitting = checkoutState === 'creating'
+  const checkoutTitle = activeSession
+    ? paymentMethod === 'online' ? 'Pagamento' : 'Pedido confirmado'
+    : isCheckout ? 'Entrega e pagamento' : 'Sua sacola'
   const canFinalize =
     settings.features.orderingEnabled &&
     availablePaymentMethods.includes(paymentMethod) &&
@@ -691,10 +721,10 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
       result.status === 'cancelled' ||
       result.status === 'refunded'
     ) {
-      setPaymentResult(null)
+      setPaymentResult(result)
       setCheckoutState('error')
       setMessage(
-        'Pagamento não aprovado. Confira os dados ou escolha outro meio e tente novamente.',
+        'Pagamento não aprovado. Revise os dados e tente novamente.',
       )
       return
     }
@@ -729,7 +759,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
   }
 
   useEffect(() => {
-    if (!paymentResult?.order_id || paymentResult.status === 'approved') return
+    if (!activeSession || !paymentResult?.order_id || checkoutState !== 'paying') return
 
     const interval = window.setInterval(async () => {
       try {
@@ -745,7 +775,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
     }, 5_000)
 
     return () => window.clearInterval(interval)
-  }, [paymentResult])
+  }, [activeSession, checkoutState, paymentResult])
 
   const handlePaymentError = useCallback((errorMessage: string) => {
     setCheckoutState('error')
@@ -753,7 +783,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
   }, [])
 
   const transactionData =
-    paymentResult?.point_of_interaction?.transaction_data
+    checkoutState === 'paying' ? paymentResult?.point_of_interaction?.transaction_data : null
   const pixCode = transactionData?.qr_code ?? ''
 
   async function copyPixCode() {
@@ -762,9 +792,20 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
     setCopied(true)
   }
 
+  function changeStep(nextStep: 'bag' | 'checkout') {
+    setStep(nextStep)
+    setMessage('')
+    scrollAreaRef.current?.scrollTo(0, 0)
+    closeButtonRef.current?.focus()
+  }
+
+  useEffect(() => {
+    if (activeSession && isOpen) scrollAreaRef.current?.scrollTo(0, 0)
+  }, [activeSession, isOpen])
+
   return (
     <>
-      {showTrigger && count > 0 ? (
+      {showTrigger && count > 0 && !isOpen ? (
         <button
           type="button"
           className="cart-bottomBar"
@@ -778,16 +819,16 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
           </span>
           <b>{formatCurrency(subtotal)}</b>
           <FiArrowRight />
-          <span className="menu-cartIcon" aria-hidden="true">🛒</span>
-          {count ? <span className="menu-cartCount">{count}</span> : null}
         </button>
       ) : null}
 
-      <div className={`cart-overlay${isOpen ? ' is-open' : ''}`}>
+      {isOpen ? <div className="cart-overlay is-open">
         <button
           type="button"
           className="cart-backdrop"
           aria-label="Fechar carrinho"
+          tabIndex={-1}
+          disabled={drawerBusy}
           onClick={onClose}
         />
         <aside
@@ -798,15 +839,20 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
         >
           <div className="cart-header">
             <div>
-              <p className="menu-panel-label">Sua sacola</p>
-              <h3 id="cart-title">Revise e finalize</h3>
+              {isCheckout && !activeSession ? (
+                <button type="button" className="premium-back" disabled={isSubmitting} onClick={() => changeStep('bag')}>
+                  <FiArrowLeft aria-hidden="true" /> Voltar à sacola
+                </button>
+              ) : <p className="menu-panel-label">Encanto do Vale</p>}
+              <h3 id="cart-title">{checkoutTitle}</h3>
             </div>
-            <button type="button" className="cart-close" onClick={onClose}>
-              Fechar
+            <button type="button" className="cart-close" ref={closeButtonRef} aria-label="Fechar sacola" disabled={drawerBusy} onClick={onClose}>
+              <FiX aria-hidden="true" />
             </button>
           </div>
 
-          <div className="cart-scrollArea">
+          <div className="cart-scrollArea" ref={scrollAreaRef}>
+            {!isCheckout ? <>
             <div className="cart-body">
               {resolvedItems.length ? (
                 resolvedItems.map((item) => (
@@ -821,13 +867,13 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                         </span>
                       ) : null}
                       <small>
-                        {formatCurrency(item.unitPrice)} × {item.quantity} ={' '}
                         {formatCurrency(item.subtotal)}
                       </small>
                     </div>
                     <div className="cart-item-controls">
                       <button
                         type="button"
+                        aria-label={item.quantity === 1 ? `Remover ${item.name}` : `Diminuir quantidade de ${item.name}`}
                         onClick={() =>
                           onUpdateQuantity(
                             item.id,
@@ -842,6 +888,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                       <span>{item.quantity}</span>
                       <button
                         type="button"
+                        aria-label={`Aumentar quantidade de ${item.name}`}
                         onClick={() =>
                           onUpdateQuantity(
                             item.id,
@@ -858,48 +905,31 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                 ))
               ) : (
                 <div className="cart-empty">
-                  <strong>Seu carrinho está vazio.</strong>
-                  <p>Adicione produtos para montar o pedido.</p>
+                  <FiShoppingBag aria-hidden="true" />
+                  <strong>Sua sacola está vazia</strong>
+                  <p>Escolha seus favoritos no cardápio.</p>
                 </div>
               )}
             </div>
 
-            {resolvedItems.length ? (
               <button
                 type="button"
                 className="cart-addMoreItems"
                 onClick={onClose}
               >
-                <FiPlus /> Adicionar mais itens
+                {count ? <><FiPlus aria-hidden="true" /> Adicionar mais itens</> : 'Ver cardápio'}
               </button>
-            ) : null}
+            </> : null}
 
-            <div className="cart-footer">
+            {isCheckout ? <div className="cart-footer">
+              {!activeSession ? (
+              <fieldset className="premium-checkout-fields" disabled={isSubmitting} aria-label="Dados do pedido">
               <div className="cart-checkoutBox">
-                <div className="cart-checkoutIntro">
-                  <span>Checkout seguro</span>
-                  <strong>Complete seu pedido</strong>
-                  <small>Preencha os dados abaixo para receber em casa.</small>
-                </div>
-
-                <div className="cart-deliveryChoice cart-deliveryChoice--single">
-                  <button type="button" className="is-active">
-                    {deliveryState === 'calculating'
-                      ? 'Calculando entrega...'
-                      : deliveryQuote?.available
-                        ? deliveryFee === 0
-                          ? 'Entrega gratis'
-                          : `Entrega + ${formatCurrency(deliveryFee)}`
-                        : 'Entrega'}
-                  </button>
-                </div>
-
                 <section className="cart-formSection">
                   <div className="cart-formSectionHeading">
-                    <span>1</span>
+                    <span><FiCreditCard aria-hidden="true" /></span>
                     <div>
                       <strong>Forma de pagamento</strong>
-                      <small>Escolha como prefere pagar</small>
                     </div>
                   </div>
                   <div className="cart-paymentChoice">
@@ -919,10 +949,9 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
 
                 <section className="cart-formSection">
                   <div className="cart-formSectionHeading">
-                    <span>2</span>
+                    <span><FiMapPin aria-hidden="true" /></span>
                     <div>
                       <strong>Contato e entrega</strong>
-                      <small>Seus dados para receber o pedido</small>
                     </div>
                   </div>
                   <div className="cart-customerGrid">
@@ -1030,7 +1059,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                           ) : null}
                         </div>
                       ) : null}
-                      <label className="cart-fieldWide">
+                      {customerAccount && !selectedAddressId ? <label className="cart-fieldWide">
                         <span>Nome deste endereço</span>
                         <input
                           placeholder="Ex.: Casa, Trabalho ou Casa da mãe"
@@ -1041,7 +1070,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                             setSelectedAddressId('')
                           }}
                         />
-                      </label>
+                      </label> : null}
                       <label className="cart-fieldWide">
                         <span>Endereço *</span>
                         <input
@@ -1139,7 +1168,9 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                       </label>
                     </>
                   ) : null}
-                  <label className="cart-fieldWide">
+                  <details className="premium-optional cart-fieldWide">
+                    <summary>Adicionar observações</summary>
+                  <label>
                     <span>Observações</span>
                     <textarea
                       rows={3}
@@ -1148,23 +1179,16 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                       onChange={(event) => setNotes(event.target.value)}
                     />
                   </label>
+                  </details>
                   <p className="cart-privacyNotice cart-fieldWide">
-                    Seu nome, WhatsApp e endereço ficam salvos na sua conta para
-                    agilizar os próximos pedidos. Dados de cartão nunca são
-                    armazenados por nós.{' '}
+                    <FiLock aria-hidden="true" /> Pagamentos online processados pelo Mercado Pago.{' '}
                     <a href="/privacidade">Ver privacidade</a>
                   </p>
                   </div>
                 </section>
                 {customerAccount ? (
-                  <section className="cart-formSection cart-campaignCode">
-                    <div className="cart-formSectionHeading">
-                      <span><FiTag /></span>
-                      <div>
-                        <strong>Cupom de desconto</strong>
-                        <small>Digite o código da campanha para economizar.</small>
-                      </div>
-                    </div>
+                  <details className="cart-formSection cart-campaignCode premium-optional">
+                    <summary><FiTag aria-hidden="true" /> {appliedCoupon ? `Cupom ${appliedCoupon.code} aplicado` : 'Adicionar cupom'}</summary>
                     <div className="cart-couponInput">
                       <label>
                         <span>Código do cupom</span>
@@ -1192,14 +1216,11 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                         {couponMessage}
                       </p>
                     ) : null}
-                  </section>
+                  </details>
                 ) : null}
                 {customerAccount ? (
-                  <section className="cart-formSection cart-loyaltyCode">
-                    <div className="cart-formSectionHeading">
-                      <span>03</span>
-                      <div><strong>Recompensa</strong><small>Use um código resgatado em Meus Pontos.</small></div>
-                    </div>
+                  <details className="cart-formSection cart-loyaltyCode premium-optional">
+                    <summary>{rewardCode ? 'Código de recompensa informado' : 'Usar recompensa'}</summary>
                     <label>
                       <span>Código do resgate</span>
                       <input
@@ -1208,24 +1229,26 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                         placeholder="DOCE-XXXXXXXX"
                       />
                     </label>
-                  </section>
+                  </details>
                 ) : null}
               </div>
+              </fieldset>
+              ) : null}
 
               <div className="cart-orderSummary">
-                {!storeHours.isOpen ? (
+                {!activeSession && !storeHours.isOpen ? (
                   <div className="cart-closedNotice">
                     <strong>Loja fechada agora</strong>
                     <span>{storeHours.detail}</span>
                   </div>
                 ) : null}
-                {!settings.features.orderingEnabled ? (
+                {!activeSession && !settings.features.orderingEnabled ? (
                   <div className="cart-closedNotice">
                     <strong>Pedidos online pausados</strong>
                     <span>A loja desativou temporariamente o recebimento de novos pedidos.</span>
                   </div>
                 ) : null}
-                {settings.minimumOrder > 0 && subtotal < settings.minimumOrder ? (
+                {!activeSession && settings.minimumOrder > 0 && subtotal < settings.minimumOrder ? (
                   <div className="cart-minimumNotice">
                     <strong>Pedido mínimo de {formatCurrency(settings.minimumOrder)}</strong>
                     <span>Adicione mais {formatCurrency(settings.minimumOrder - subtotal)} em produtos.</span>
@@ -1252,7 +1275,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                   </div>
                 ) : null}
                 <div className="cart-total">
-                  <span>Total</span>
+                  <span>{activeSession || deliveryReady ? 'Total' : 'Total parcial'}</span>
                   <strong>
                     {formatCurrency(activeSession?.total ?? checkoutTotal)}
                   </strong>
@@ -1278,6 +1301,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                     amount={activeSession.total}
                     orderId={activeSession.orderId}
                     customer={{ email: customer.email }}
+                    onSubmitting={setPaymentSubmitting}
                     onResult={handlePaymentResult}
                     onError={handlePaymentError}
                   />
@@ -1321,7 +1345,16 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                 </p>
               ) : null}
 
-              {paymentResult && !transactionData ? (
+              {paymentResult && checkoutState === 'error' ? (
+                <button type="button" className="cart-onlineButton" onClick={() => {
+                  setSession(null)
+                  setPaymentResult(null)
+                  setCheckoutState('idle')
+                  changeStep('checkout')
+                }}>Revisar e tentar novamente</button>
+              ) : null}
+
+              {paymentResult && checkoutState !== 'error' && !transactionData ? (
                 <div className="cart-postOrderActions">
                   <a
                     className="cart-onlineButton"
@@ -1356,7 +1389,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                 </div>
               ) : null}
 
-              {paymentMethod !== 'online' ? (
+              {paymentMethod !== 'online' && !activeSession ? (
                 <button
                   type="button"
                   className="cart-whatsappButton"
@@ -1368,10 +1401,16 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                     : 'Registrar pedido'}
                 </button>
               ) : null}
-            </div>
+            </div> : null}
           </div>
+          {!isCheckout && count > 0 ? (
+            <div className="premium-bag-footer">
+              <div><span>Subtotal</span><strong>{formatCurrency(subtotal)}</strong></div>
+              <button className="cart-onlineButton" type="button" onClick={() => changeStep('checkout')}>Continuar pedido</button>
+            </div>
+          ) : null}
         </aside>
-      </div>
+      </div> : null}
     </>
   )
 }

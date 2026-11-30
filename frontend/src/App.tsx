@@ -70,7 +70,7 @@ function StoreExperience({
   }
 
   return (
-    <div className="page-shell">
+    <div className="page-shell premium-store">
       {user && accountView ? (
         <Suspense fallback={null}>
           <CustomerProfile
@@ -130,8 +130,8 @@ function StoreExperience({
           >
             <FiMapPin />
             <span>
-              <strong>Entrega delivery</strong>
-              <small>Informe seu bairro no fechamento</small>
+              <strong>Entrega em Petrolina</strong>
+              <small>Taxa calculada pelo bairro no checkout</small>
             </span>
             <FiChevronRight />
           </button>
@@ -157,7 +157,7 @@ function StoreExperience({
                   <strong>{formatCurrency(cart.subtotal)}</strong>
                 </div>
                 <button type="button" onClick={cart.open}>
-                  Continuar pedido
+                  Ver sacola
                 </button>
               </>
             ) : (

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react'
 
@@ -26,6 +26,7 @@ type PaymentBrickProps = {
   }
   onResult: (result: PaymentResult) => void
   onError: (message: string) => void
+  onSubmitting: (submitting: boolean) => void
 }
 
 type PaymentSubmitData = Parameters<
@@ -46,8 +47,10 @@ export default function PaymentBrick({
   customer,
   onResult,
   onError,
+  onSubmitting,
 }: PaymentBrickProps) {
   const [isReady, setIsReady] = useState(false)
+  const submission = useRef<Promise<PaymentResult> | null>(null)
   const publicKey = __MERCADO_PAGO_PUBLIC_KEY__?.trim()
 
   if (publicKey && initializedPublicKey !== publicKey) {
@@ -80,29 +83,36 @@ export default function PaymentBrick({
   )
 
   const handleSubmit = useCallback(
-    async (brickData: PaymentSubmitData) => {
-      const paymentResponse = await fetch('/api/process-payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          order_id: orderId,
-          selectedPaymentMethod: brickData.selectedPaymentMethod,
-          formData: brickData.formData,
-        }),
-      })
-      const data = await paymentResponse.json().catch(() => ({}))
-
-      if (!paymentResponse.ok) {
-        const message =
-          data.error ?? 'Não foi possível concluir o pagamento. Tente novamente.'
-        onError(message)
-        throw new Error(message)
-      }
-
-      onResult(data)
-      return data
+    (brickData: PaymentSubmitData) => {
+      if (submission.current) return submission.current
+      onSubmitting(true)
+      submission.current = (async () => {
+        try {
+          const response = await fetch('/api/process-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              order_id: orderId,
+              selectedPaymentMethod: brickData.selectedPaymentMethod,
+              formData: brickData.formData,
+            }),
+          })
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok) throw new Error(data.error ?? 'Não foi possível concluir o pagamento.')
+          onResult(data)
+          return data as PaymentResult
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Não foi possível concluir o pagamento.'
+          onError(message)
+          throw error
+        } finally {
+          onSubmitting(false)
+          submission.current = null
+        }
+      })()
+      return submission.current
     },
-    [onError, onResult, orderId],
+    [onError, onResult, onSubmitting, orderId],
   )
 
   const handleBrickError = useCallback(
@@ -116,7 +126,7 @@ export default function PaymentBrick({
   if (!publicKey) {
     return (
       <p className="cart-checkoutError">
-        Configure MERCADO_PAGO_PUBLIC_KEY no arquivo .env.
+        Pagamento online indisponível. Feche o checkout e fale com a loja se precisar de ajuda.
       </p>
     )
   }
