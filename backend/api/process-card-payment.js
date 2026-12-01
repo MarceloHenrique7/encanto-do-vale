@@ -6,12 +6,13 @@ import {
   getBaseUrl,
   getMercadoPagoError,
   isLocalUrl,
-  normalizeOrder,
+  normalizeOrderFromStore,
   readRequestBody,
   sanitizeText,
   setCorsHeaders,
   toMoney,
 } from './_payment-utils.js'
+import { getStoreSettings } from '../services/store-settings.js'
 
 export default async function handler(request, response) {
   setCorsHeaders(request, response)
@@ -41,7 +42,8 @@ export default async function handler(request, response) {
     return response.status(400).json({ error: 'Dados do pagamento invalidos.' })
   }
 
-  const order = normalizeOrder(body.order ?? {})
+  await getStoreSettings()
+  const order = await normalizeOrderFromStore(body.order ?? {})
 
   if (order.error) {
     return response.status(400).json({ error: order.error })

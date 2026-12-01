@@ -10,6 +10,7 @@ import Footer from '@/components/Footer'
 import Header from '@/components/Header'
 import { storeConfig } from '@/config/store'
 import { useCatalogProducts } from '@/features/catalog/catalogStore'
+import { useStoreSettings } from '@/features/settings/storeSettingsStore'
 import { useCart } from '@/hooks/useCart'
 import { formatCurrency } from '@/lib/formatters'
 
@@ -58,6 +59,7 @@ function StoreExperience({
     [products],
   )
   const cart = useCart(availableProducts)
+  const { deliveryMode } = useStoreSettings()
   const [checkoutStatus, setCheckoutStatus] = useState(getCheckoutStatus)
   const [accountView, setAccountView] = useState<'profile' | 'rewards' | null>(null)
 
@@ -131,7 +133,7 @@ function StoreExperience({
             <FiMapPin />
             <span>
               <strong>Entrega em Petrolina</strong>
-              <small>Taxa calculada pelo bairro no checkout</small>
+              <small>{deliveryMode === 'route' ? 'Frete calculado pelo endereço no checkout' : 'Taxa calculada pelo bairro no checkout'}</small>
             </span>
             <FiChevronRight />
           </button>

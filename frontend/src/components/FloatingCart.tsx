@@ -95,6 +95,9 @@ type DeliveryQuote = {
   distanceKm?: number
   deliveryFee?: number
   formattedDeliveryFee?: string
+  quoteToken?: string
+  tierMaxKm?: number
+  matchedAddress?: string
   message?: string
 }
 
@@ -170,7 +173,10 @@ export default function FloatingCart({
   const [message, setMessage] = useState('')
   const [copied, setCopied] = useState(false)
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([])
-  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null)
+  const [deliveryMode, setDeliveryMode] = useState<'fixed-zones' | 'route' | null>(null)
+  const [deliveryConfigRevision, setDeliveryConfigRevision] = useState(0)
+  const [quoteRequest, setQuoteRequest] = useState<{ key: string } | null>(null)
+  const [quoteResult, setQuoteResult] = useState<{ key: string; quote: DeliveryQuote } | null>(null)
   const [deliveryState, setDeliveryState] = useState<
     'loading-zones' | 'idle' | 'calculating' | 'ready' | 'error'
   >('loading-zones')
@@ -303,6 +309,7 @@ export default function FloatingCart({
           throw new Error('Não foi possível carregar os bairros atendidos.')
         }
         setDeliveryZones(data.zones)
+        setDeliveryMode(data.calculationMode === 'route' ? 'route' : 'fixed-zones')
         setDeliveryState('idle')
       } catch (error) {
         if (controller.signal.aborted) return
@@ -317,16 +324,19 @@ export default function FloatingCart({
 
     loadDeliveryZones()
     return () => controller.abort()
-  }, [])
+  }, [deliveryConfigRevision])
+
+  const routeMode = deliveryMode === 'route'
+  const quoteStreet = routeMode ? customer.address : ''
+  const quoteNumber = routeMode ? customer.number : ''
+  const neighborhood = customer.neighborhood
+  const routeAddressComplete = Boolean(quoteStreet.trim() && quoteNumber.trim() && neighborhood.trim())
+  const deliveryKey = JSON.stringify([quoteStreet, quoteNumber, neighborhood])
+  const deliveryQuote = quoteResult?.key === deliveryKey ? quoteResult.quote : null
 
   useEffect(() => {
-    if (deliveryMethod !== 'delivery' || !customer.neighborhood) {
-      setDeliveryQuote(null)
-      if (deliveryState !== 'loading-zones' && deliveryState !== 'error') {
-        setDeliveryState('idle')
-      }
-      return
-    }
+    if (!deliveryMode || !neighborhood.trim() ||
+      (routeMode && (!routeAddressComplete || quoteRequest?.key !== deliveryKey))) return
 
     const controller = new AbortController()
     setDeliveryState('calculating')
@@ -338,7 +348,8 @@ export default function FloatingCart({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            neighborhood: customer.neighborhood,
+            neighborhood,
+            ...(routeMode ? { address: quoteStreet, number: quoteNumber } : {}),
             deliveryType: 'delivery',
           }),
           signal: controller.signal,
@@ -346,23 +357,15 @@ export default function FloatingCart({
         const data: DeliveryQuote = await response.json().catch(() => ({
           available: false,
         }))
-        if (!response.ok) {
+        if (controller.signal.aborted) return
+        if (!response.ok || !data.available || (routeMode && !data.quoteToken)) {
           throw new Error(data.message ?? 'Não foi possível calcular a entrega.')
         }
-        if (!data.available) {
-          setDeliveryQuote(null)
-          setDeliveryError(
-            data.message ??
-              'Esse bairro ainda não está disponível para entrega.',
-          )
-          setDeliveryState('error')
-          return
-        }
-        setDeliveryQuote(data)
+        setQuoteResult({ key: deliveryKey, quote: data })
         setDeliveryState('ready')
       } catch (error) {
         if (controller.signal.aborted) return
-        setDeliveryQuote(null)
+        setQuoteResult(null)
         setDeliveryState('error')
         setDeliveryError(
           error instanceof Error
@@ -374,7 +377,7 @@ export default function FloatingCart({
 
     calculateDelivery()
     return () => controller.abort()
-  }, [customer.neighborhood, deliveryMethod])
+  }, [deliveryKey, deliveryMode, neighborhood, quoteNumber, quoteRequest, quoteStreet, routeAddressComplete, routeMode])
 
   const deliveryFee =
     deliveryMethod === 'delivery' ? (deliveryQuote?.deliveryFee ?? 0) : 0
@@ -544,6 +547,16 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
       setSelectedAddressId('')
     }
     setMessage('')
+    if (routeMode && (field === 'address' || field === 'number' || field === 'neighborhood')) {
+      resetRouteQuote()
+    }
+  }
+
+  function resetRouteQuote() {
+    setQuoteRequest(null)
+    setQuoteResult(null)
+    setDeliveryState('idle')
+    setDeliveryError('')
   }
 
   function selectSavedAddress(address: SavedAddress) {
@@ -552,6 +565,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
     setAddressLabel(address.label || 'Casa')
     setUnsupportedNeighborhood(false)
     setDeliveryError('')
+    if (routeMode) resetRouteQuote()
     setCustomer((current) => ({
       ...current,
       name: address.recipientName || current.name,
@@ -568,6 +582,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
     setAddressLabel('Novo endereço')
     setUnsupportedNeighborhood(false)
     setDeliveryError('')
+    if (routeMode) resetRouteQuote()
     setCustomer((current) => ({
       ...current,
       address: '',
@@ -608,7 +623,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
     }
     if (deliveryMethod === 'delivery' && !deliveryReady) {
       throw new Error(
-        deliveryError || 'Selecione um bairro atendido para continuar.',
+        deliveryError || (routeMode ? 'Calcule a entrega para continuar.' : 'Selecione um bairro atendido para continuar.'),
       )
     }
   }
@@ -637,11 +652,18 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
       const response = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(orderPayload),
+        body: JSON.stringify({ ...orderPayload, delivery_quote_token: deliveryQuote?.quoteToken }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
         if (data.code === 'CUSTOMER_LOGIN_REQUIRED') onLoginRequest()
+        if (data.code === 'DELIVERY_QUOTE_INVALID') {
+          setQuoteResult(null)
+          setQuoteRequest(null)
+          setDeliveryState('idle')
+          setDeliveryError('O frete precisa ser atualizado. Calcule a entrega novamente.')
+          setDeliveryConfigRevision((current) => current + 1)
+        }
         throw new Error(data.error ?? 'Não foi possível criar o pedido.')
       }
 
@@ -1075,6 +1097,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                         <span>Endereço *</span>
                         <input
                           placeholder="Rua, avenida ou condomínio"
+                          autoComplete="address-line1"
                           value={customer.address}
                           onChange={(event) =>
                             updateCustomer('address', event.target.value)
@@ -1093,7 +1116,10 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                       </label>
                       <label>
                         <span>Bairro *</span>
-                        <select
+                        {routeMode ? (
+                          <input placeholder="Ex.: Areia Branca" value={customer.neighborhood}
+                            onChange={(event) => updateCustomer('neighborhood', event.target.value)} />
+                        ) : <select
                           value={
                             unsupportedNeighborhood
                               ? '__unsupported__'
@@ -1105,7 +1131,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                               const value = event.target.value
                               if (value === '__unsupported__') {
                                 setUnsupportedNeighborhood(true)
-                                setDeliveryQuote(null)
+                                setQuoteResult(null)
                                 setDeliveryError(
                                   'Esse bairro ainda não está disponível para entrega. Chame no WhatsApp para consultar.',
                                 )
@@ -1137,9 +1163,35 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                           <option value="__unsupported__">
                             Meu bairro não está na lista
                           </option>
-                        </select>
+                        </select>}
                       </label>
-                      <div className="cart-deliveryFeedback cart-fieldWide">
+                      {routeMode ? <div className="checkout-route cart-fieldWide">
+                        <div className="checkout-route-heading">
+                          <FiMapPin aria-hidden="true" />
+                          <div><strong>Frete por rota</strong><small>Entrega em Petrolina – PE</small></div>
+                          {deliveryReady ? <b>{formatCurrency(deliveryFee)}</b> : null}
+                        </div>
+                        <div aria-live="polite">
+                          {deliveryState === 'calculating' ? <p>Calculando o trajeto…</p> : null}
+                          {deliveryReady ? <p>
+                            <strong>{deliveryQuote?.distanceKm?.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} km de rota estimada</strong>
+                            {' · '}Faixa até {deliveryQuote?.tierMaxKm?.toLocaleString('pt-BR')} km
+                          </p> : null}
+                          {deliveryReady ? <p>Trajeto de moto sugerido pelo Google Maps (beta).</p> : null}
+                          {deliveryReady && deliveryQuote?.matchedAddress ? <p>
+                            Endereço localizado: {deliveryQuote.matchedAddress}
+                          </p> : null}
+                          {deliveryError ? <p className="checkout-route-error">{deliveryError}</p> : null}
+                        </div>
+                        {!deliveryReady ? <>
+                          <p>Informe rua, número e bairro. Usamos somente esses dados no Google Maps para calcular o trajeto.</p>
+                          <button type="button" disabled={!routeAddressComplete || deliveryState === 'calculating'} onClick={() => {
+                            setDeliveryError('')
+                            setDeliveryState('calculating')
+                            setQuoteRequest({ key: deliveryKey })
+                          }}>Calcular entrega</button>
+                        </> : null}
+                      </div> : <div className="cart-deliveryFeedback cart-fieldWide" aria-live="polite">
                         {deliveryState === 'calculating' ? (
                           <span>Calculando a taxa de entrega…</span>
                         ) : null}
@@ -1155,7 +1207,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                         {deliveryError ? (
                           <span className="is-error">{deliveryError}</span>
                         ) : null}
-                      </div>
+                      </div>}
                       <label className="cart-fieldWide">
                         <span>Complemento</span>
                         <input
@@ -1265,7 +1317,7 @@ ${customer.address}, ${customer.number}${complement} - ${customer.neighborhood}
                       ? 'Calculando...'
                       : deliveryReady
                         ? formatCurrency(deliveryFee)
-                        : 'Selecione o bairro'}
+                        : routeMode ? 'Calcule a entrega' : 'Selecione o bairro'}
                   </span>
                 </div>
                 {campaignDiscount > 0 ? (

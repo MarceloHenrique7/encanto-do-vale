@@ -1,5 +1,6 @@
 import { getCatalog, getCatalogSnapshot } from '../services/catalog-store.js'
 import { getCachedStoreSettings } from '../services/store-settings.js'
+import { verifyRouteDelivery } from '../services/delivery-route.js'
 import { formatCurrencyBRL, validateDeliveryZone } from '../utils/deliveryFee.js'
 
 export const MERCADO_PAGO_PAYMENTS_URL =
@@ -183,13 +184,23 @@ function normalizeOrderWithCatalog(catalog, body, { requireEmail = true } = {}) 
 
   const normalizedDeliveryMethod =
     deliveryMethod === 'delivery' ? 'delivery' : 'pickup'
+  const { deliveryPricing, minimumOrder } = getCachedStoreSettings()
+  const byRoute = deliveryPricing.mode === 'route'
+  if (normalizedDeliveryMethod === 'delivery' && !byRoute && body.delivery_quote_token) {
+    return { error: 'A forma de calcular o frete mudou. Atualize o cadastro de entrega.', code: 'DELIVERY_QUOTE_INVALID' }
+  }
   const deliveryZone =
     normalizedDeliveryMethod === 'delivery'
-      ? validateDeliveryZone(customerNeighborhood)
+      ? byRoute
+        ? verifyRouteDelivery(customer, deliveryPricing, body.delivery_quote_token)
+        : validateDeliveryZone(customerNeighborhood)
       : null
 
   if (deliveryZone && !deliveryZone.available) {
-    return { error: deliveryZone.message }
+    return {
+      error: deliveryZone.message,
+      ...(byRoute ? { code: 'DELIVERY_QUOTE_INVALID' } : {}),
+    }
   }
   const inputItems = Array.isArray(items) ? items.slice(0, 50) : []
   const normalizedItems = inputItems
@@ -293,7 +304,6 @@ function normalizeOrderWithCatalog(catalog, body, { requireEmail = true } = {}) 
     productsSubtotalInCents + toCents(normalizedDeliveryFee),
   )
   const subtotal = fromCents(productsSubtotalInCents)
-  const minimumOrder = getCachedStoreSettings().minimumOrder
   if (subtotal < minimumOrder) {
     return {
       error: `O pedido mínimo é ${formatCurrencyBRL(minimumOrder)} sem contar a entrega.`,

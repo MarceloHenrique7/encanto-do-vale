@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { deliveryZones as defaultDeliveryZones } from '../config/deliveryZones.js'
+import { canUseDeliveryRoutes, defaultDeliveryPricing, normalizeDeliveryPricing } from '../config/deliveryPricing.js'
 import { query, shouldUsePostgres } from './postgres.js'
 
 const serviceDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -31,6 +32,7 @@ export const defaultStoreSettings = Object.freeze({
     cashOnDeliveryEnabled: false,
   },
   weeklyHours: defaultWeeklyHours,
+  deliveryPricing: defaultDeliveryPricing,
   deliveryZones: defaultDeliveryZones.map((zone) => ({
     neighborhood: zone.neighborhood,
     distanceKm: zone.distanceKm,
@@ -126,6 +128,7 @@ function normalizeSettings(input) {
     minimumOrder: Number(minimumOrder.toFixed(2)),
     features,
     weeklyHours,
+    deliveryPricing: normalizeDeliveryPricing(input?.deliveryPricing),
     deliveryZones,
   }
 }
@@ -156,7 +159,14 @@ export function getCachedStoreSettings() {
 }
 
 export async function saveStoreSettings(input) {
-  const settings = normalizeSettings(input)
+  const current = await getStoreSettings()
+  const settings = normalizeSettings({
+    ...input,
+    deliveryPricing: input?.deliveryPricing ?? current.deliveryPricing,
+  })
+  if (settings.deliveryPricing.mode === 'route' && !canUseDeliveryRoutes()) {
+    throw new Error('Configure a chave de mapas e o segredo de sessão no servidor antes de ativar a rota.')
+  }
   if (shouldUsePostgres()) {
     await query(
       `insert into store_settings (key, data, updated_at) values ('main', $1, now())

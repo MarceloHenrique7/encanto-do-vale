@@ -193,34 +193,35 @@ usa `external_reference` para localizar o pedido:
 
 Retorna os itens, totais e o status persistido do pedido.
 
-## Taxa de entrega por bairro
+## Frete por rota
 
-O modo atual usa bairros e distâncias estimadas cadastrados manualmente em
-`backend/config/deliveryZones.js`. Ele é gratuito, previsível e mais estável
-para uma operação pequena de delivery.
+Em **Gestor → Configurações → Frete e área de entrega**, escolha **Distância por
+rota**, informe as coordenadas do ponto de retirada em Petrolina, confira as
+faixas e use **Testar rota** antes de salvar. O preset vai de R$ 6,00 até 1 km a
+R$ 23,50 acima de 13 km e até 14 km. Cada limite é inclusivo. Endereços acima da
+última faixa ficam fora da cobertura.
 
-A taxa é calculada exclusivamente no backend:
+O modo requer `GOOGLE_MAPS_SERVER_KEY` no backend (em `.env.local` para
+desenvolvimento ou nas variáveis da hospedagem), com Geocoding API e Routes API
+habilitadas no projeto Google Maps Platform. Configure limites de uso no
+provedor. O checkout consulta a rota de moto (em beta no Google Maps, com
+tarifação própria no provedor) e mantém o preço cotado por
+15 minutos, desde que o endereço, o ponto de saída e a tabela não mudem.
 
-- até 3 km: grátis;
-- a partir de 3,5 km: R$ 6,99;
-- cada quilômetro inteiro adicional após 3,5 km: mais R$ 1,50.
+## Taxa fixa por bairro
+
+O modo por bairro usa a taxa cadastrada em **Gestor → Configurações → Taxas
+por bairro**. As zonas de `backend/config/deliveryZones.js` servem de ponto
+de partida para novas instalações.
 
 O frontend consulta estas rotas:
 
-- `GET /api/delivery-zones`: lista os bairros atendidos, distância e taxa;
-- `POST /api/calculate-delivery`: valida o bairro ou calcula retirada grátis.
+- `GET /api/delivery-zones`: informa o modo atual e, no modo fixo, lista os bairros atendidos;
+- `POST /api/calculate-delivery`: cota por bairro ou por endereço, conforme o modo ativo.
 
-Na criação do pedido, o servidor consulta novamente a lista, recalcula
-subtotal, taxa e total e bloqueia bairros não atendidos. A taxa recebida do
-navegador é sempre ignorada.
-
-Para editar a cobertura, altere somente `backend/config/deliveryZones.js`. O
-campo `externalRouting.enabled` deixa preparado um modo futuro por API, mas
-permanece desativado por padrão. OpenRouteService ou OSRM podem ser usados
-futuramente; o OSRM público é gratuito, porém não é indicado para tráfego
-pesado em produção. O Google Maps costuma oferecer resultados melhores, mas
-pode gerar cobranças. Para este cardápio, zonas fixas são a opção mais segura
-e previsível.
+Na criação do pedido, o servidor aplica a taxa fixa cadastrada ou valida a
+cotação de rota e soma o frete aos produtos. O valor enviado pelo navegador
+não define o que será cobrado.
 
 ## Gestor do restaurante
 

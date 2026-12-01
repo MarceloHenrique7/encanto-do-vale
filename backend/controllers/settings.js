@@ -1,19 +1,26 @@
 import { getStoreSettings, saveStoreSettings } from '../services/store-settings.js'
+import { canUseDeliveryRoutes, referenceDeliveryTiers } from '../config/deliveryPricing.js'
 
 export async function getPublicStoreSettings(_request, response) {
   const settings = await getStoreSettings()
+  const fees = settings.deliveryPricing.mode === 'route'
+    ? settings.deliveryPricing.tiers.map((tier) => tier.fee)
+    : settings.deliveryZones.map((zone) => zone.deliveryFee)
   return response.json({
     minimumOrder: settings.minimumOrder,
     features: settings.features,
-    minimumDeliveryFee: settings.deliveryZones.length
-      ? Math.min(...settings.deliveryZones.map((zone) => zone.deliveryFee))
-      : 0,
+    deliveryMode: settings.deliveryPricing.mode,
+    minimumDeliveryFee: fees.length ? Math.min(...fees) : 0,
     weeklyHours: settings.weeklyHours,
   })
 }
 
 export async function getAdminStoreSettings(_request, response) {
-  return response.json({ settings: await getStoreSettings() })
+  return response.json({
+    settings: await getStoreSettings(),
+    routeConfigured: canUseDeliveryRoutes(),
+    referenceDeliveryTiers,
+  })
 }
 
 export async function putAdminStoreSettings(request, response) {

@@ -52,6 +52,7 @@ import {
 import {
   getDeliveryZones,
   postCalculateDelivery,
+  postPreviewDelivery,
 } from './controllers/delivery.js'
 import {
   getAdminStoreSettings,
@@ -106,7 +107,7 @@ export function createApp() {
   })
   const deliveryRateLimit = createRateLimiter({
     windowMs: 60_000,
-    max: 120,
+    max: 20,
   })
   const frontendUrl = String(process.env.FRONTEND_URL ?? 'http://localhost:5173')
     .replace(/\/$/, '')
@@ -237,6 +238,7 @@ export function createApp() {
   app.get('/api/admin/catalog', requireAdmin, getAdminCatalog)
   app.get('/api/admin/store-settings', requireAdmin, getAdminStoreSettings)
   app.put('/api/admin/store-settings', requireAdmin, putAdminStoreSettings)
+  app.post('/api/admin/delivery-preview', requireAdmin, deliveryRateLimit, postPreviewDelivery)
   app.post('/api/admin/products', requireAdmin, postAdminProduct)
   app.put('/api/admin/products/:id', requireAdmin, putAdminProduct)
   app.delete('/api/admin/products/:id', requireAdmin, removeAdminProduct)

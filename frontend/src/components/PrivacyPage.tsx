@@ -52,6 +52,15 @@ export default function PrivacyPage() {
         </section>
 
         <section className="privacy-section">
+          <h2>Cálculo de entrega por rota</h2>
+          <p>
+            Quando a loja usa esse modo, o Google Maps recebe a rua, o número e o bairro
+            informados para localizar o destino e calcular a distância de entrega.
+            Nome, telefone, complemento e dados de pagamento ficam fora dessa consulta.
+          </p>
+        </section>
+
+        <section className="privacy-section">
           <h2>Pagamentos</h2>
           <p>
             Os pagamentos online sao processados pelo Mercado Pago. O site nao

@@ -139,7 +139,10 @@ export async function postOrder(request, response) {
   )
 
   if (normalized.error) {
-    return response.status(400).json({ error: normalized.error })
+    return response.status(normalized.code ? 409 : 400).json({
+      error: normalized.error,
+      ...(normalized.code ? { code: normalized.code } : {}),
+    })
   }
 
   const now = new Date().toISOString()

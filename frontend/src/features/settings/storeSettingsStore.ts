@@ -12,6 +12,7 @@ export type StoreFeatures = {
 export type StoreSettings = {
   minimumOrder: number
   minimumDeliveryFee: number
+  deliveryMode: 'fixed-zones' | 'route'
   weeklyHours: WeeklyHour[]
   features: StoreFeatures
 }
@@ -25,6 +26,7 @@ const defaultFeatures: StoreFeatures = {
 const defaults: StoreSettings = {
   minimumOrder: 0,
   minimumDeliveryFee: storeConfig.defaultDeliveryFee,
+  deliveryMode: 'fixed-zones',
   weeklyHours: storeConfig.weeklyHours,
   features: defaultFeatures,
 }
@@ -40,6 +42,7 @@ function loadSettings() {
       snapshot = {
         minimumOrder: Number(data.minimumOrder) || 0,
         minimumDeliveryFee: Number(data.minimumDeliveryFee) || 0,
+        deliveryMode: data.deliveryMode === 'route' ? 'route' : 'fixed-zones',
         weeklyHours: Array.isArray(data.weeklyHours) ? data.weeklyHours : defaults.weeklyHours,
         features: { ...defaultFeatures, ...(data.features ?? {}) },
       }
