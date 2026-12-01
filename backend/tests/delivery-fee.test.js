@@ -3,6 +3,7 @@ import test from 'node:test'
 import request from 'supertest'
 
 import { createApp } from '../app.js'
+import { adjustDeliveryFee } from '../config/deliveryPricing.js'
 import {
   calculateDeliveryFee,
   formatCurrencyBRL,
@@ -10,6 +11,13 @@ import {
   normalizeNeighborhoodName,
   validateDeliveryZone,
 } from '../utils/deliveryFee.js'
+
+test('acrescenta 1,50% com arredondamento ao centavo e preserva a entrega grátis', () => {
+  assert.equal(adjustDeliveryFee(0), 0)
+  assert.equal(adjustDeliveryFee(5), 5.08)
+  assert.equal(adjustDeliveryFee(12.99), 13.18)
+  assert.equal(adjustDeliveryFee(23.5), 23.85)
+})
 
 test('calcula a taxa progressiva com duas casas decimais', () => {
   assert.equal(calculateDeliveryFee(2), 0)
@@ -64,9 +72,10 @@ test('expõe zonas ordenadas e calcula entrega sem autenticação', async () => 
       available: true,
       neighborhood: 'Centro',
       distanceKm: 7,
-      deliveryFee: 11.49,
+      deliveryFee: 11.66,
     },
   )
+  assert.equal(zones.body.zones.find((zone) => zone.neighborhood === 'Centro').deliveryFee, 11.66)
 
   const pickup = await request(app).post('/api/calculate-delivery').send({
     deliveryType: 'pickup',

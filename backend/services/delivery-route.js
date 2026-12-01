@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-import { canUseDeliveryRoutes, findDeliveryTier } from '../config/deliveryPricing.js'
+import { adjustDeliveryFee, canUseDeliveryRoutes, deliveryAdjustmentBasisPoints, findDeliveryTier } from '../config/deliveryPricing.js'
 
 const unavailableMessage = 'O cálculo de rota está indisponível agora. Tente novamente ou consulte a loja.'
 const invalidAddressMessage = 'Não localizamos esse endereço em Petrolina. Confira a rua, o número e o bairro.'
@@ -57,7 +57,7 @@ async function locateAddress(address, key) {
 
 function signQuote(payload, address, pricing) {
   return createHmac('sha256', process.env.SESSION_SECRET.trim())
-    .update(JSON.stringify(['delivery-route-v1', payload, address, pricing]))
+    .update(JSON.stringify(['delivery-route-v1', payload, address, pricing, deliveryAdjustmentBasisPoints]))
     .digest()
 }
 
@@ -73,7 +73,7 @@ function pricedRoute(distanceMeters, address, pricing) {
     available: true,
     neighborhood: address.neighborhood,
     distanceKm: distanceMeters / 1000,
-    deliveryFee: tier.fee,
+    deliveryFee: adjustDeliveryFee(tier.fee),
     tierMaxKm: tier.maxKm,
   }
 }

@@ -189,7 +189,7 @@ test('cria e consulta pedido recalculando os valores no servidor', async () => {
     })
 
   assert.equal(creation.status, 201)
-  assert.equal(creation.body.total, 45.47)
+  assert.equal(creation.body.total, 45.64)
   assert.match(creation.body.order_id, /^[0-9a-f-]{36}$/)
 
   const lookup = await customer.get(
@@ -207,7 +207,7 @@ test('cria e consulta pedido recalculando os valores no servidor', async () => {
     },
   ])
   assert.equal(lookup.body.subtotal, 33.98)
-  assert.equal(lookup.body.delivery_fee, 11.49)
+  assert.equal(lookup.body.delivery_fee, 11.66)
   assert.equal(lookup.body.neighborhood, 'Centro')
   assert.equal(lookup.body.distanceKm, 7)
   assert.equal(lookup.body.estimated_delivery_minutes, 60)

@@ -87,7 +87,7 @@ test('gestor simula a rota e o checkout cobra somente a cotação vigente do end
   const address = { address: 'Rua de Teste', number: '100', neighborhood: 'Centro' }
   await request(app).post('/api/admin/delivery-preview').send({ pricing, customerAddress: address }).expect(401)
   const preview = await manager.post('/api/admin/delivery-preview').send({ pricing, customerAddress: address }).expect(200)
-  assert.equal(preview.body.deliveryFee, 16)
+  assert.equal(preview.body.deliveryFee, 16.24)
   assert.equal(preview.body.quoteToken, undefined)
   const zones = await request(app).get('/api/delivery-zones').expect(200)
   assert.equal(zones.body.calculationMode, 'route')
@@ -95,7 +95,7 @@ test('gestor simula a rota e o checkout cobra somente a cotação vigente do end
   const quote = await request(app).post('/api/calculate-delivery').send(address).expect(200)
   assert.equal(quote.body.distanceKm, 9.901)
   assert.equal(quote.body.tierMaxKm, 10)
-  assert.equal(quote.body.deliveryFee, 16)
+  assert.equal(quote.body.deliveryFee, 16.24)
 
   const customer = request.agent(app)
   const productId = 'bolo-de-pote-kitkat-supreme'
@@ -117,8 +117,8 @@ test('gestor simula a rota e o checkout cobra somente a cotação vigente do end
   await customer.post('/api/orders').send({ ...orderWithQuote, delivery_quote_token: tampered }).expect(409)
   const placed = await customer.post('/api/orders').send(orderWithQuote).expect(201)
   const tracking = await customer.get(`/api/orders/${placed.body.order_id}`).expect(200)
-  assert.equal(tracking.body.delivery_fee, 16)
-  assert.equal(tracking.body.total, 30.99)
+  assert.equal(tracking.body.delivery_fee, 16.24)
+  assert.equal(tracking.body.total, 31.23)
   assert.equal(tracking.body.distanceKm, 9.901)
   assert.equal(routeRequests, 2)
 

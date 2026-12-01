@@ -1,4 +1,5 @@
 import { getCachedStoreSettings } from '../services/store-settings.js'
+import { adjustDeliveryFee } from '../config/deliveryPricing.js'
 
 export const UNAVAILABLE_DELIVERY_MESSAGE =
   'Esse bairro ainda não está disponível para entrega. Chame no WhatsApp para consultar.'
@@ -45,7 +46,7 @@ export function getDeliveryZoneByNeighborhood(neighborhood) {
   return {
     neighborhood: zone.neighborhood,
     distanceKm: zone.distanceKm,
-    deliveryFee: zone.deliveryFee,
+    deliveryFee: adjustDeliveryFee(zone.deliveryFee),
   }
 }
 
@@ -67,7 +68,7 @@ export function formatCurrencyBRL(value) {
 export function listDeliveryZones() {
   return getCachedStoreSettings().deliveryZones
     .map((zone) => {
-      const deliveryFee = zone.deliveryFee
+      const deliveryFee = adjustDeliveryFee(zone.deliveryFee)
       return {
         neighborhood: zone.neighborhood,
         distanceKm: zone.distanceKm,

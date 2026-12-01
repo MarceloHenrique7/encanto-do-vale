@@ -172,7 +172,7 @@ test('aplica cupom comercial no checkout com pedido minimo e limite por cliente'
   const preview = await customer.post('/api/campaigns/validate').send({
     code: 'desconto10',
     subtotal: 59.96,
-    deliveryFee: 11.49,
+    deliveryFee: 11.66,
   })
   assert.equal(preview.status, 200)
   assert.equal(preview.body.coupon.discount, 10)
@@ -198,11 +198,11 @@ test('aplica cupom comercial no checkout com pedido minimo e limite por cliente'
   }
   const order = await customer.post('/api/orders').send(orderPayload)
   assert.equal(order.status, 201, JSON.stringify(order.body))
-  assert.equal(order.body.total, 61.45)
+  assert.equal(order.body.total, 61.62)
 
   const lookup = await customer.get(`/api/orders/${order.body.order_id}`)
   assert.equal(lookup.body.campaign_discount, 10)
-  assert.equal(lookup.body.total, 61.45)
+  assert.equal(lookup.body.total, 61.62)
 
   const repeated = await customer.post('/api/orders').send(orderPayload)
   assert.equal(repeated.status, 409)

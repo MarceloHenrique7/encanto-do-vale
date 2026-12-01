@@ -9,6 +9,13 @@ export const defaultDeliveryPricing = {
   tiers: referenceDeliveryTiers,
 }
 
+export const deliveryAdjustmentBasisPoints = 150
+
+export function adjustDeliveryFee(baseFee) {
+  const baseCents = Math.round(baseFee * 100)
+  return Math.round(baseCents * (10_000 + deliveryAdjustmentBasisPoints) / 10_000) / 100
+}
+
 export function canUseDeliveryRoutes() {
   return Boolean(process.env.GOOGLE_MAPS_SERVER_KEY?.trim()) &&
     (process.env.SESSION_SECRET?.trim().length ?? 0) >= 24

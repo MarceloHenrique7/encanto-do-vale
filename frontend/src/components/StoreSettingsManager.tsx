@@ -52,6 +52,7 @@ export default function StoreSettingsManager() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [routeConfigured, setRouteConfigured] = useState(false)
+  const [adjustmentBasisPoints, setAdjustmentBasisPoints] = useState(0)
   const [referenceTiers, setReferenceTiers] = useState<DeliveryTier[]>([])
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function StoreSettingsManager() {
         if (!response.ok) throw new Error(data.error ?? 'Não foi possível carregar.')
         setSettings(data.settings)
         setRouteConfigured(data.routeConfigured === true)
+        setAdjustmentBasisPoints(data.deliveryAdjustmentBasisPoints ?? 0)
         setReferenceTiers(data.referenceDeliveryTiers ?? [])
       })
       .catch((requestError) => setError(requestError.message))
@@ -174,12 +176,13 @@ export default function StoreSettingsManager() {
 
       <DeliveryPricingEditor pricing={settings.deliveryPricing} referenceTiers={referenceTiers}
         routeConfigured={routeConfigured}
+        adjustmentBasisPoints={adjustmentBasisPoints}
         onChange={(deliveryPricing) => setSettings((current) => current && ({ ...current, deliveryPricing }))} />
 
       {settings.deliveryPricing.mode === 'fixed-zones' ? <section className="store-settingsCard">
-        <header><div><div><h2>Taxas por bairro</h2><p>Defina o valor cobrado em cada bairro atendido.</p></div></div><button type="button" onClick={() => setSettings({ ...settings, deliveryZones: [...settings.deliveryZones, { neighborhood: '', distanceKm: 0, deliveryFee: 0, aliases: [] }] })}>Adicionar bairro</button></header>
+        <header><div><div><h2>Taxas por bairro</h2><p>Defina o valor-base da entrega em cada bairro atendido.</p></div></div><button type="button" onClick={() => setSettings({ ...settings, deliveryZones: [...settings.deliveryZones, { neighborhood: '', distanceKm: 0, deliveryFee: 0, aliases: [] }] })}>Adicionar bairro</button></header>
         <div className="store-zonesEditor">
-          <div className="store-zonesLabels"><span>Bairro</span><span>Distância (km)</span><span>Taxa (R$)</span><span /></div>
+          <div className="store-zonesLabels"><span>Bairro</span><span>Distância (km)</span><span>Taxa base (R$)</span><span /></div>
           {settings.deliveryZones.map((zone, index) => (
             <div key={index}>
               <input aria-label="Nome do bairro" placeholder="Nome do bairro" value={zone.neighborhood} onChange={(event) => updateZone(index, { neighborhood: event.target.value })} />

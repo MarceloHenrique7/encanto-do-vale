@@ -1,5 +1,5 @@
 import { getStoreSettings, saveStoreSettings } from '../services/store-settings.js'
-import { canUseDeliveryRoutes, referenceDeliveryTiers } from '../config/deliveryPricing.js'
+import { adjustDeliveryFee, canUseDeliveryRoutes, deliveryAdjustmentBasisPoints, referenceDeliveryTiers } from '../config/deliveryPricing.js'
 
 export async function getPublicStoreSettings(_request, response) {
   const settings = await getStoreSettings()
@@ -10,7 +10,7 @@ export async function getPublicStoreSettings(_request, response) {
     minimumOrder: settings.minimumOrder,
     features: settings.features,
     deliveryMode: settings.deliveryPricing.mode,
-    minimumDeliveryFee: fees.length ? Math.min(...fees) : 0,
+    minimumDeliveryFee: fees.length ? adjustDeliveryFee(Math.min(...fees)) : 0,
     weeklyHours: settings.weeklyHours,
   })
 }
@@ -20,6 +20,7 @@ export async function getAdminStoreSettings(_request, response) {
     settings: await getStoreSettings(),
     routeConfigured: canUseDeliveryRoutes(),
     referenceDeliveryTiers,
+    deliveryAdjustmentBasisPoints,
   })
 }
 

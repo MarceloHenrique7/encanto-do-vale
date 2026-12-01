@@ -12,10 +12,11 @@ export type DeliveryPricing = {
 
 type Preview = { available?: boolean; distanceKm?: number; deliveryFee?: number; message?: string }
 
-export default function DeliveryPricingEditor({ pricing, referenceTiers, routeConfigured, onChange }: {
+export default function DeliveryPricingEditor({ pricing, referenceTiers, routeConfigured, adjustmentBasisPoints, onChange }: {
   pricing: DeliveryPricing
   referenceTiers: DeliveryTier[]
   routeConfigured: boolean
+  adjustmentBasisPoints: number
   onChange: (pricing: DeliveryPricing) => void
 }) {
   const [simulatedKm, setSimulatedKm] = useState('9.9')
@@ -31,6 +32,10 @@ export default function DeliveryPricingEditor({ pricing, referenceTiers, routeCo
     : null
   const previewInput = JSON.stringify({ pricing, customerAddress })
   const result = preview?.input === previewInput ? preview.result : null
+  const adjustmentLabel = (adjustmentBasisPoints / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })
+  const simulatedFee = matchingTier && matchingTier.fee !== ''
+    ? Math.round(Math.round(matchingTier.fee * 100) * (10_000 + adjustmentBasisPoints) / 10_000) / 100
+    : null
 
   function updateTier(index: number, changes: Partial<DeliveryTier>) {
     onChange({ ...pricing, tiers: tiers.map((tier, position) => position === index ? { ...tier, ...changes } : tier) })
@@ -71,6 +76,9 @@ export default function DeliveryPricingEditor({ pricing, referenceTiers, routeCo
     <section className="store-settingsCard delivery-editor">
       <header><div><span><FiTruck aria-hidden="true" /></span><div><h2>Frete e área de entrega</h2><p>Configure como o frete aparece no checkout.</p></div></div></header>
       <div className="delivery-editor-body">
+        {adjustmentBasisPoints > 0 ? <p>
+          O checkout acrescenta {adjustmentLabel}% sobre os valores-base de entrega.
+        </p> : null}
         <fieldset className="delivery-modes">
           <legend>Forma de cobrança</legend>
           <label>
@@ -97,7 +105,7 @@ export default function DeliveryPricingEditor({ pricing, referenceTiers, routeCo
           {referenceTiers.length ? <button type="button" onClick={() => onChange({ ...pricing, tiers: referenceTiers })}>Usar tabela de referência</button> : null}
         </div>
         <div className="delivery-editor-tiers">
-          <div className="delivery-editor-columns" aria-hidden="true"><span>Início da faixa</span><span>Até (km)</span><span>Frete (R$)</span><span /></div>
+          <div className="delivery-editor-columns" aria-hidden="true"><span>Início da faixa</span><span>Até (km)</span><span>Frete base (R$)</span><span /></div>
           {tiers.map((tier, index) => (
             <div className="delivery-editor-columns" key={index}>
               <span>{index ? `Acima de ${tiers[index - 1].maxKm.toLocaleString('pt-BR')} km` : '0 km'}</span>
@@ -112,9 +120,9 @@ export default function DeliveryPricingEditor({ pricing, referenceTiers, routeCo
 
         <div className="delivery-editor-simulator">
           <label>Simular distância (km)<input type="text" inputMode="decimal" value={simulatedKm} onChange={(event) => setSimulatedKm(event.target.value)} /></label>
-          <output>{matchingTier
-            ? matchingTier.fee === '' ? 'Informe o preço da faixa' : formatCurrency(matchingTier.fee)
-            : 'Sem faixa para essa distância'}</output>
+          <output>{simulatedFee !== null
+            ? `Frete no checkout: ${formatCurrency(simulatedFee)}`
+            : matchingTier ? 'Informe o preço da faixa' : 'Sem faixa para essa distância'}</output>
         </div>
 
         {routeConfigured ? <details className="delivery-editor-preview">

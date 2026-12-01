@@ -81,8 +81,8 @@ test('calcula subtotal e entrega por bairro no servidor', () => {
 
   assert.equal(order.error, undefined)
   assert.equal(order.subtotal, 44.97)
-  assert.equal(order.deliveryFee, 11.49)
-  assert.equal(order.total, 56.46)
+  assert.equal(order.deliveryFee, 11.66)
+  assert.equal(order.total, 56.63)
 })
 
 test('rejeita cliente inválido e carrinho sem itens válidos', () => {
