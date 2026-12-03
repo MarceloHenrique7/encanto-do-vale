@@ -180,7 +180,7 @@ export default function StoreSettingsManager() {
         onChange={(deliveryPricing) => setSettings((current) => current && ({ ...current, deliveryPricing }))} />
 
       {settings.deliveryPricing.mode === 'fixed-zones' ? <section className="store-settingsCard">
-        <header><div><div><h2>Taxas por bairro</h2><p>Defina o valor-base da entrega em cada bairro atendido.</p></div></div><button type="button" onClick={() => setSettings({ ...settings, deliveryZones: [...settings.deliveryZones, { neighborhood: '', distanceKm: 0, deliveryFee: 0, aliases: [] }] })}>Adicionar bairro</button></header>
+        <header><div><div><h2>Taxas por bairro</h2><p>Após a margem percentual, o checkout soma R$ 0,50 de 0,5 a 5 km e R$ 1,50 acima de 5 km, conforme a distância cadastrada.</p></div></div><button type="button" onClick={() => setSettings({ ...settings, deliveryZones: [...settings.deliveryZones, { neighborhood: '', distanceKm: 0, deliveryFee: 0, aliases: [] }] })}>Adicionar bairro</button></header>
         <div className="store-zonesEditor">
           <div className="store-zonesLabels"><span>Bairro</span><span>Distância (km)</span><span>Taxa base (R$)</span><span /></div>
           {settings.deliveryZones.map((zone, index) => (

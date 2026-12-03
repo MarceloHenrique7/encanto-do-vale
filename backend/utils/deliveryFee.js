@@ -39,6 +39,11 @@ function deliveryZoneIndex() {
   return index
 }
 
+export function calculateNeighborhoodFee({ distanceKm, deliveryFee }) {
+  const extraCents = distanceKm > 5 ? 150 : distanceKm >= 0.5 ? 50 : 0
+  return (Math.round(adjustDeliveryFee(deliveryFee) * 100) + extraCents) / 100
+}
+
 export function getDeliveryZoneByNeighborhood(neighborhood) {
   const zone = deliveryZoneIndex().get(normalizeNeighborhoodName(neighborhood))
   if (!zone) return null
@@ -46,7 +51,7 @@ export function getDeliveryZoneByNeighborhood(neighborhood) {
   return {
     neighborhood: zone.neighborhood,
     distanceKm: zone.distanceKm,
-    deliveryFee: adjustDeliveryFee(zone.deliveryFee),
+    deliveryFee: calculateNeighborhoodFee(zone),
   }
 }
 
@@ -68,7 +73,7 @@ export function formatCurrencyBRL(value) {
 export function listDeliveryZones() {
   return getCachedStoreSettings().deliveryZones
     .map((zone) => {
-      const deliveryFee = adjustDeliveryFee(zone.deliveryFee)
+      const deliveryFee = calculateNeighborhoodFee(zone)
       return {
         neighborhood: zone.neighborhood,
         distanceKm: zone.distanceKm,

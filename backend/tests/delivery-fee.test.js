@@ -6,6 +6,7 @@ import { createApp } from '../app.js'
 import { adjustDeliveryFee } from '../config/deliveryPricing.js'
 import {
   calculateDeliveryFee,
+  calculateNeighborhoodFee,
   formatCurrencyBRL,
   getDeliveryZoneByNeighborhood,
   normalizeNeighborhoodName,
@@ -17,6 +18,15 @@ test('acrescenta 1,50% com arredondamento ao centavo e preserva a entrega gráti
   assert.equal(adjustDeliveryFee(5), 5.08)
   assert.equal(adjustDeliveryFee(12.99), 13.18)
   assert.equal(adjustDeliveryFee(23.5), 23.85)
+})
+
+test('aplica o acréscimo fixo após o percentual nas faixas por bairro', () => {
+  const fee = (distanceKm) => calculateNeighborhoodFee({ distanceKm, deliveryFee: 10 })
+  assert.equal(fee(0), 10.15)
+  assert.equal(fee(0.49), 10.15)
+  assert.equal(fee(0.5), 10.65)
+  assert.equal(fee(5), 10.65)
+  assert.equal(fee(5.1), 11.65)
 })
 
 test('calcula a taxa progressiva com duas casas decimais', () => {
@@ -39,7 +49,7 @@ test('normaliza acentos, hífens, espaços e aliases da Cohab VI', () => {
   ]) {
     const zone = getDeliveryZoneByNeighborhood(alias)
     assert.equal(zone.neighborhood, 'Cohab São Francisco / Cohab VI')
-    assert.equal(zone.deliveryFee, 0)
+    assert.equal(zone.deliveryFee, 0.5)
   }
 })
 
@@ -72,10 +82,10 @@ test('expõe zonas ordenadas e calcula entrega sem autenticação', async () => 
       available: true,
       neighborhood: 'Centro',
       distanceKm: 7,
-      deliveryFee: 11.66,
+      deliveryFee: 13.16,
     },
   )
-  assert.equal(zones.body.zones.find((zone) => zone.neighborhood === 'Centro').deliveryFee, 11.66)
+  assert.equal(zones.body.zones.find((zone) => zone.neighborhood === 'Centro').deliveryFee, 13.16)
 
   const pickup = await request(app).post('/api/calculate-delivery').send({
     deliveryType: 'pickup',

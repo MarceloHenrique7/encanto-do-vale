@@ -51,8 +51,8 @@ test('gestor altera horários, pedido mínimo, bairros e taxas', async () => {
 
   const delivery = await request(app).post('/api/calculate-delivery').send({ neighborhood: 'teste' })
   assert.equal(delivery.body.available, true)
-  assert.equal(delivery.body.deliveryFee, 8.88)
-  assert.equal(publicSettings.body.minimumDeliveryFee, 8.88)
+  assert.equal(delivery.body.deliveryFee, 9.38)
+  assert.equal(publicSettings.body.minimumDeliveryFee, 9.38)
 
   const catalog = await request(app).get('/api/catalog')
   const product = catalog.body.products.find((entry) => entry.isAvailable)
